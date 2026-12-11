@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f6feb">
+<link rel="manifest" href="manifest.json">
+<title>Сортировщик</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--line:#2a2f3a;--fg:#e8eaf0;--mut:#9099a8;--acc:#3b82f6;--ok:#22c55e;--bad:#ef4444}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-bottom:70px}
+header{position:sticky;top:0;background:var(--bg);padding:12px 14px;border-bottom:1px solid var(--line);z-index:5;display:flex;align-items:center;gap:8px}
+header h1{font-size:18px;margin:0;flex:1}
+main{padding:12px 14px;max-width:760px;margin:0 auto}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);z-index:5}
+nav button{flex:1;background:none;border:0;color:var(--mut);padding:10px 0 12px;font-size:12px}
+nav button b{display:block;font-size:20px}
+nav button.on{color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}
+input,textarea,select{width:100%;background:#0b0d11;color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:10px;font:inherit;margin:4px 0 8px}
+textarea{min-height:70px;resize:vertical}
+label{font-size:12px;color:var(--mut)}
+.btn{background:var(--acc);color:#fff;border:0;border-radius:9px;padding:10px 14px;font:inherit;font-weight:600}
+.btn.sec{background:#262b36}.btn.bad{background:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
+.mut{color:var(--mut);font-size:13px}
+.tag{display:inline-block;background:#232836;border-radius:6px;padding:2px 7px;font-size:12px;margin:2px 4px 2px 0;color:#b8c2d6}
+.name{font-weight:700;font-size:16px}
+.sum{margin-top:6px;padding-top:6px;border-top:1px dashed var(--line);font-size:14px;color:#cdd3de}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:top}
+th{color:var(--mut);font-weight:500}
+.scroll{overflow-x:auto}
+.hidden{display:none!important}
+.toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:#111;border:1px solid var(--line);padding:10px 14px;border-radius:10px;z-index:20;max-width:90%}
+.msg{padding:9px 11px;border-radius:10px;margin:6px 0;white-space:pre-wrap}
+.msg.u{background:#1e3a8a;margin-left:15%}.msg.a{background:var(--card);border:1px solid var(--line);margin-right:10%}
+.folder{display:flex;justify-content:space-between;align-items:center}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;background:var(--bad)}.dot.on{background:var(--ok)}
+</style>
+</head>
+<body>
+<header><h1 id="title">Люди</h1><span class="mut" id="gstate"><span class="dot" id="gdot"></span> Google</span></header>
+
+<main>
+<!-- РЕГИСТРАЦИЯ -->
+<section id="v-reg" class="hidden">
+  <div class="card">
+    <div class="name">Добро пожаловать</div>
+    <p class="mut">Введите Gmail — все файлы будут сохраняться на Google Диск этого аккаунта (папка «Сортировщик»).</p>
+    <label>Gmail</label><input id="reg-email" type="email" placeholder="you@gmail.com">
+    <label>Ваше имя</label><input id="reg-name" placeholder="Имя">
+    <button class="btn" onclick="register()">Зарегистрироваться</button>
+  </div>
+</section>
+
+<!-- ЛЮДИ -->
+<section id="v-people">
+  <input id="q" placeholder="🔍 Поиск: имя, телефон, компания, город…" oninput="renderPeople()">
+  <button class="btn" style="width:100%" onclick="editPerson()">+ Добавить человека</button>
+  <div id="people-list"></div>
+</section>
+
+<!-- РЕДАКТОР ЧЕЛОВЕКА -->
+<section id="v-person" class="hidden">
+  <div class="card">
+    <input type="hidden" id="p-id">
+    <label>ФИО *</label><input id="p-name" placeholder="Алексей Иванов">
+    <div class="row"><div><label>Телефон</label><input id="p-phone"></div><div><label>Город</label><input id="p-city"></div></div>
+    <div class="row"><div><label>Компания</label><input id="p-company"></div><div><label>Должность / роль</label><input id="p-role"></div></div>
+    <label>Метки (через запятую)</label><input id="p-tags" placeholder="клиент, перевозчик, Ташкент">
+    <label>Всё, что знаете о человеке</label><textarea id="p-notes" placeholder="Познакомились на выставке, возит уголь из Казахстана, просил скидку…"></textarea>
+    <div class="row">
+      <button class="btn" onclick="savePerson()">Сохранить</button>
+      <button class="btn sec" onclick="show('people')">Отмена</button>
+      <button class="btn bad" id="p-del" onclick="delPerson()">Удалить</button>
+    </div>
+  </div>
+</section>
+
+<!-- ФАЙЛЫ -->
+<section id="v-files" class="hidden">
+  <div class="card">
+    <div class="name">Загрузить документ</div>
+    <p class="mut">PDF или фото. ИИ определит тип (СМГС, CMR, инвойс…), положит в нужную папку и заполнит таблицу.</p>
+    <input type="file" id="file" accept="application/pdf,image/*" multiple>
+    <button class="btn" style="width:100%" onclick="uploadFiles()">Разобрать и сохранить</button>
+    <div id="upl-log" class="mut"></div>
+  </div>
+  <div class="row"><button class="btn sec" id="tab-smgs" onclick="fileTab('smgs')">Таблица СМГС</button><button class="btn sec" onclick="fileTab('folders')">Папки</button></div>
+  <div id="files-body"></div>
+</section>
+
+<!-- ИИ-АГЕНТ -->
+<section id="v-agent" class="hidden">
+  <div id="chat"></div>
+  <div class="row" style="position:sticky;bottom:70px;background:var(--bg);padding-top:6px">
+    <input id="ask" placeholder="Спросите: сколько тонн отправили через …?" onkeydown="if(event.key==='Enter')askAgent()" style="flex:4">
+    <button class="btn" onclick="askAgent()" style="flex:1">➤</button>
+  </div>
+</section>
+
+<!-- НАСТРОЙКИ -->
+<section id="v-settings" class="hidden">
+  <div class="card">
+    <div class="name">ИИ</div>
+    <label>Провайдер</label>
+    <select id="s-provider" onchange="defModel()"><option value="anthropic">Claude (Anthropic)</option><option value="openai">GPT (OpenAI)</option></select>
+    <label>API-ключ (хранится только на этом устройстве)</label><input id="s-key" type="password" placeholder="sk-ant-… или sk-…">
+    <label>Модель</label><input id="s-model">
+    <p class="mut">Ключ: console.anthropic.com → API Keys, или platform.openai.com → API keys. Подписка Pro/Plus здесь не работает — это отдельная оплата по факту (≈1–3 цента за документ).</p>
+  </div>
+  <div class="card">
+    <div class="name">Google Диск</div>
+    <label>Gmail</label><input id="s-email">
+    <label>Google OAuth Client ID (тип «Веб-приложение»)</label><input id="s-cid" placeholder="xxxx.apps.googleusercontent.com">
+    <div class="row"><button class="btn" onclick="googleConnect()">Подключить Google</button><button class="btn sec" onclick="syncAll()">Досинхронизировать</button></div>
+    <p class="mut" id="s-gstatus"></p>
+  </div>
+  <div class="row">
+    <button class="btn" onclick="saveSettings()">Сохранить</button>
+    <button class="btn sec" onclick="exportAll()">Резервная копия</button>
+  </div>
+</section>
+</main>
+
+<nav>
+  <button data-v="people" onclick="show('people')" class="on"><b>👥</b>Люди</button>
+  <button data-v="files" onclick="show('files')"><b>📁</b>Файлы</button>
+  <button data-v="agent" onclick="show('agent')"><b>🤖</b>Агент</button>
+  <button data-v="settings" onclick="show('settings')"><b>⚙️</b>Настройки</button>
+</nav>
+
+<script src="app.js"></script>
+</body>
+</html>
