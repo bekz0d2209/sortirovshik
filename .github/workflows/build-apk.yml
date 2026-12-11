@@ -40,7 +40,7 @@ jobs:
           KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            mkdir -p ~/.android && echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            mkdir -p ~/.android && echo "$KEYSTORE_B64" | base64 -d > android/app/sortirovshik.keystore
           fi
 
       - name: Build APK

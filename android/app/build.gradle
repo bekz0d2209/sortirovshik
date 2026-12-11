@@ -22,7 +22,22 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Постоянный ключ подписи: android/app/sortirovshik.keystore (в CI восстанавливается из секрета)
+    def ksFile = file('sortirovshik.keystore')
+    if (ksFile.exists()) {
+        signingConfigs {
+            fixed {
+                storeFile ksFile
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (ksFile.exists()) signingConfig signingConfigs.fixed
+        }
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
