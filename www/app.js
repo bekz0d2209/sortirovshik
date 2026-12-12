@@ -132,7 +132,7 @@ async function savePerson() {
   p.summary = old?.summary || '';
   await DB.put('people', p);
   show('people');
-  if (S.key) {
+  if (aiReady()) {
     try {
       p.summary = (await AI.text(`Составь краткое описание человека (1–2 предложения, по-русски, без воды), чтобы его можно было отличить от тёзок. Только факты из данных.\n${JSON.stringify(p)}`)).trim();
       await DB.put('people', p); renderPeople();
@@ -144,9 +144,11 @@ async function delPerson() {
   await DB.del('people', $('p-id').value); show('people');
 }
 
+const aiReady = () => (S.mode || 'bridge') === 'bridge' ? !!S.btoken : !!S.key;
 // ================= ИИ: единый адаптер (Claude / GPT по API-ключу) =================
 const AI = {
   async call(content, system, json) {
+    if ((S.mode || 'bridge') === 'bridge') return this.bridge(content, system, json);
     if (!S.key) throw new Error('Не указан API-ключ ИИ (Настройки)');
     if (S.provider === 'openai') {
       const parts = content.map(c => c.type === 'text' ? { type: 'text', text: c.text }
@@ -168,6 +170,27 @@ const AI = {
     });
     const j = await r.json(); if (!r.ok) throw new Error(j.error?.message || r.status);
     return j.content.map(b => b.text || '').join('');
+  },
+  engines() {
+    const on = ['claude', 'codex'].filter(e => S['eng_' + e] !== false);
+    return S.first === 'codex' ? on.reverse() : on;
+  },
+  async bridge(content, system, json) {
+    const engines = this.engines();
+    if (!engines.length) throw new Error('Включите Claude и/или GPT в Настройках');
+    const prompt = content.filter(c => c.type === 'text').map(c => c.text).join('\n') + (json ? '\nОтвет — только JSON, без пояснений и без ```.' : '');
+    const files = content.filter(c => c.type !== 'text').map(c => ({ name: c.name, mime: c.mime, b64: c.b64 }));
+    let r;
+    try {
+      r = await fetch((S.burl || 'http://127.0.0.1:8787') + '/ask', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': S.btoken || '' },
+        body: JSON.stringify({ engines, system, prompt, files })
+      });
+    } catch (e) { throw new Error('Мост не отвечает — запустите sortbridge в Termux'); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Мост: ошибка ' + r.status);
+    this.last = j.engine;
+    return j.text;
   },
   text(prompt, system) { return this.call([{ type: 'text', text: prompt }], system); },
   async json(content, system) {
@@ -201,7 +224,7 @@ async function uploadFiles() {
       const b64 = await fileToB64(f);
       const r = await AI.json([{ type: 'file', mime: doc.mime, b64, name: f.name }, { type: 'text', text: 'Разбери этот документ.' }], EXTRACT_PROMPT);
       Object.assign(doc, { doc_type: r.doc_type || 'Другое', title: r.title, summary: r.summary, smgs: r.smgs || null, people: r.people || [] });
-      log(`✅ ${f.name} → папка «${doc.doc_type}»${doc.smgs ? `, ${doc.smgs.from_station} → ${doc.smgs.to_station}, ${doc.smgs.weight_tons} т` : ''}`);
+      log(`✅ ${f.name}${AI.last ? ' [' + (AI.last === 'claude' ? 'Claude' : 'GPT') + ']' : ''} → папка «${doc.doc_type}»${doc.smgs ? `, ${doc.smgs.from_station} → ${doc.smgs.to_station}, ${doc.smgs.weight_tons} т` : ''}`);
     } catch (e) { log(`⚠️ ИИ не разобрал ${f.name}: ${e.message}. Сохранён в «Другое».`); }
     await DB.put('docs', doc);
     try { if (G.token) { await G.saveDoc(doc, f); log(`☁️ ${f.name} сохранён на Google Диск`); } else log('☁️ Google не подключён — синхронизирую позже'); }
@@ -366,12 +389,34 @@ function drawChat() {
 // ================= Настройки =================
 const MODELS = { anthropic: 'claude-sonnet-4-5', openai: 'gpt-4o' };
 function defModel() { $('s-model').value = MODELS[$('s-provider').value]; }
+function modeUI() {
+  const b = $('s-mode').value === 'bridge';
+  $('m-bridge').classList.toggle('hidden', !b); $('m-api').classList.toggle('hidden', b);
+}
+async function checkBridge() {
+  saveSettings(true);
+  const st = $('s-bstatus'); st.textContent = 'Проверяю…';
+  try {
+    const r = await fetch((S.burl || 'http://127.0.0.1:8787') + '/health', { headers: { 'X-Token': S.btoken || '' } });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    const e = j.engines;
+    st.textContent = `✅ Мост работает. Claude: ${e.claude.installed ? 'есть' : 'нет'} · GPT (Codex): ${e.codex.installed ? 'есть' : 'нет'}`;
+  } catch (e) { st.textContent = '❌ ' + (e.message === 'Failed to fetch' ? 'Мост не отвечает — запустите sortbridge' : e.message); }
+}
 function loadSettings() {
+  $('s-mode').value = S.mode || 'bridge';
+  $('s-eng-claude').checked = S.eng_claude !== false; $('s-eng-codex').checked = S.eng_codex !== false;
+  $('s-first').value = S.first || 'claude';
+  $('s-burl').value = S.burl || 'http://127.0.0.1:8787'; $('s-btoken').value = S.btoken || '';
+  modeUI();
   $('s-provider').value = S.provider || 'anthropic'; $('s-key').value = S.key || '';
   $('s-model').value = S.model || MODELS[S.provider || 'anthropic'];
   $('s-email').value = S.email || ''; $('s-cid').value = S.cid || ''; setG(!!G.token);
 }
 function saveSettings(quiet) {
+  S.mode = $('s-mode').value; S.eng_claude = $('s-eng-claude').checked; S.eng_codex = $('s-eng-codex').checked;
+  S.first = $('s-first').value; S.burl = $('s-burl').value.trim().replace(/\/+$/, ''); S.btoken = $('s-btoken').value.trim();
   S.provider = $('s-provider').value; S.key = $('s-key').value.trim(); S.model = $('s-model').value.trim();
   S.email = $('s-email').value.trim(); S.cid = $('s-cid').value.trim(); saveS();
   if (!quiet) toast('Сохранено');

@@ -1,5 +1,11 @@
 {
   "appId": "uz.sortirovshik.app",
   "appName": "Сортировщик",
-  "webDir": "www"
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": true
+  },
+  "server": {
+    "cleartext": true
+  }
 }
